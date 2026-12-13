@@ -16,6 +16,7 @@ from app.models.recipient import RecipientList
 from app.models.send_log import SendLog
 from app.services.allocation import build_allocation_plan
 from app.services.followup import eligible_count, followup_blocker, rebuild_allocations
+from app.services.tracking import job_tracking_stats
 from app.services import redis_counters
 from app.timeutils import ist_to_utc_naive, utc_now_naive
 
@@ -210,11 +211,21 @@ def view_job(job_id):
         if unsent:
             followup = {"unsent": unsent, "blocker": followup_blocker(job)}
 
+    # Live from Alibaba — a lookup failure (API hiccup, credentials, etc.)
+    # must never break this page.
+    tracking = None
+    if job.sent_count:
+        try:
+            tracking = job_tracking_stats(job)
+        except Exception:
+            current_app.logger.exception("Tracking lookup failed for job %s", job.id)
+
     return render_template(
         "jobs/detail.html",
         job=job,
         allocations=allocations,
         failed_logs=failed_logs,
+        tracking=tracking,
         parent=parent,
         follow_ups=follow_ups,
         followup=followup,

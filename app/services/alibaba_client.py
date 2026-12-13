@@ -34,6 +34,21 @@ def get_client_for_account(account) -> DmClient:
     return DmClient(config)
 
 
+def ensure_tag(client: DmClient, tag_name: str) -> None:
+    """
+    Open/click tracking data is only recorded for a tag that already exists
+    in the console — SingleSendMail silently accepts an unknown tag name and
+    just doesn't track anything against it. This creates the tag if it isn't
+    there yet; calling it again for a tag that already exists is a no-op
+    (confirmed against the live API: Alibaba returns 'InvalidTagName.Duplicate').
+    """
+    try:
+        client.create_tag(dm_models.CreateTagRequest(tag_name=tag_name))
+    except TeaException as exc:
+        if exc.code != "InvalidTagName.Duplicate":
+            raise
+
+
 def test_connection(access_key_id: str, access_key_secret: str, region_endpoint: str) -> dict:
     """
     Side-effect-free credential check via DescAccountSummary (no required

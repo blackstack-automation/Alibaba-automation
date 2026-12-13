@@ -9,6 +9,24 @@ from app.services import csv_import
 
 recipients_bp = Blueprint("recipients", __name__)
 
+ACTIVE_JOB_STATUSES = ("pending", "queued", "sending", "paused")
+
+
+def _delete_jobs_safely(jobs):
+    """
+    Deletes every job in `jobs`. A job's own send_logs/job_allocations cascade
+    at the database level (ondelete=CASCADE), but a follow-up's parent_job_id
+    does not, so a parent must never be deleted while a follow-up still
+    points to it. A follow-up's parent always has a smaller id (it's always
+    an earlier job), so deleting from the highest id down is always safe.
+    """
+    for job in sorted(jobs, key=lambda j: j.id, reverse=True):
+        db.session.delete(job)
+        # A flush per job, not one batched at the end: SQLAlchemy reorders a
+        # same-table DELETE batch for its own efficiency, so queuing every
+        # delete() first and flushing once would lose this ordering.
+        db.session.flush()
+
 
 def _mapping_from_form():
     return {
@@ -120,8 +138,15 @@ def view_list(list_id):
         query = query.filter(Recipient.email_address.ilike(f"%{search}%"))
 
     pagination = query.order_by(Recipient.id).paginate(page=page, per_page=50, error_out=False)
+    jobs = Job.query.filter_by(recipient_list_id=list_id).all()
+    active_job = next((j for j in jobs if j.status in ACTIVE_JOB_STATUSES), None)
     return render_template(
-        "recipients/detail.html", recipient_list=recipient_list, pagination=pagination, search=search
+        "recipients/detail.html",
+        recipient_list=recipient_list,
+        pagination=pagination,
+        search=search,
+        job_count=len(jobs),
+        active_job=active_job,
     )
 
 
@@ -134,7 +159,8 @@ def delete_list(list_id):
     job_count = Job.query.filter_by(recipient_list_id=recipient_list.id).count()
     if job_count:
         flash(
-            f"Can't delete '{name}': it is used by {job_count} job(s) and their send history.",
+            f"Can't delete '{name}': it is used by {job_count} job(s) and their send history. "
+            f"Open the list to permanently delete it along with that history, if you're sure.",
             "error",
         )
         return redirect(url_for("recipients.view_list", list_id=recipient_list.id))
@@ -147,4 +173,43 @@ def delete_list(list_id):
         flash(f"Can't delete '{name}': it is still referenced by other records.", "error")
         return redirect(url_for("recipients.view_list", list_id=recipient_list.id))
     flash(f"Recipient list '{name}' deleted.", "success")
+    return redirect(url_for("recipients.list_recipients"))
+
+
+@recipients_bp.route("/<int:list_id>/delete-with-history", methods=["POST"])
+@login_required
+def delete_list_with_history(list_id):
+    """
+    The list's normal Delete is blocked once any job has used it, to protect
+    quota history and the audit trail. This is the deliberate override: it
+    also deletes every job built from this list (and, with it, their
+    send_logs and job_allocations) so the list can go too.
+    """
+    recipient_list = db.get_or_404(RecipientList, list_id)
+    name = recipient_list.name
+    jobs = Job.query.filter_by(recipient_list_id=recipient_list.id).all()
+
+    active = [j for j in jobs if j.status in ACTIVE_JOB_STATUSES]
+    if active:
+        flash(
+            f"Can't delete '{name}': job '{active[0].name}' is still '{active[0].status}'. "
+            f"Wait for it to finish, or cancel it, first.",
+            "error",
+        )
+        return redirect(url_for("recipients.view_list", list_id=list_id))
+
+    job_count = len(jobs)
+    _delete_jobs_safely(jobs)
+    # Committed separately, before the list: a job's send_logs reference both
+    # the job (ondelete=CASCADE) and its recipients (no cascade there), so the
+    # jobs must actually be gone first, or deleting the list's recipients in
+    # the same flush can race the jobs' cascade and hit that FK.
+    db.session.commit()
+
+    db.session.delete(recipient_list)
+    db.session.commit()
+    flash(
+        f"Recipient list '{name}' deleted, along with {job_count} job(s) and their send history.",
+        "success",
+    )
     return redirect(url_for("recipients.list_recipients"))

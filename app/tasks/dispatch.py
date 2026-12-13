@@ -6,6 +6,7 @@ from app.models.job import Job
 from app.models.job_allocation import JobAllocation
 from app.models.recipient import Recipient
 from app.services.followup import eligible_query, rebuild_allocations
+from app.services.tracking import ensure_job_tag
 
 
 @celery_app.task(name="tasks.dispatch_job")
@@ -25,6 +26,8 @@ def dispatch_job(job_id):
     db.session.commit()
 
     allocations = JobAllocation.query.filter_by(job_id=job.id).all()
+    # One-time, before any emails go out: see ensure_job_tag's docstring.
+    ensure_job_tag(job, allocations)
     # Skips anyone already emailed by a job this one is a follow-up to.
     recipients = (
         eligible_query(job).order_by(Recipient.id).limit(job.total_recipients).all()
@@ -70,8 +73,11 @@ def resume_job(job_id):
     job.status = "sending"
     db.session.commit()
 
-    remaining_iter = iter(remaining)
     allocations = JobAllocation.query.filter_by(job_id=job.id).all()
+    # Cheap and idempotent — covers a job paused/interrupted before dispatch_job
+    # got to create the tag (or a job sent before this tracking fix existed).
+    ensure_job_tag(job, allocations)
+    remaining_iter = iter(remaining)
     for allocation in allocations:
         capacity = allocation.allocated_count - allocation.sent_count - allocation.failed_count
         for _ in range(max(capacity, 0)):

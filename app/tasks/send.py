@@ -181,6 +181,9 @@ def _send_once(job, recipient, sender, allocation, attempt):
         text_body=template.text_body,
         from_alias=sender.from_alias,
         tag_name=f"job_{job.id}",
+        # Without this, Alibaba records no open/click data at all (default
+        # is off) — see app/services/tracking.py for how it's displayed.
+        click_trace="1",
         reply_address=sender.reply_to_address,
         reply_address_alias=sender.reply_to_alias,
         un_subscribe_link_type="default",

@@ -115,6 +115,43 @@
     </div>
 </div>
 
+<h2 class="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">Email tracking (opens &amp; clicks)</h2>
+{% if tracking %}
+<div class="grid grid-cols-4 gap-4 mb-8">
+    <div class="bg-white border rounded-lg p-4">
+        <div class="text-sm text-gray-500">Opens</div>
+        <div class="text-2xl font-semibold">{{ tracking.unique_opens }}</div>
+        <div class="text-xs text-gray-400">{{ tracking.opens }} total opens</div>
+    </div>
+    <div class="bg-white border rounded-lg p-4">
+        <div class="text-sm text-gray-500">Open rate</div>
+        <div class="text-2xl font-semibold">{{ tracking.open_rate }}%</div>
+    </div>
+    <div class="bg-white border rounded-lg p-4">
+        <div class="text-sm text-gray-500">Clicks</div>
+        <div class="text-2xl font-semibold">{{ tracking.unique_clicks }}</div>
+        <div class="text-xs text-gray-400">{{ tracking.clicks }} total clicks</div>
+    </div>
+    <div class="bg-white border rounded-lg p-4">
+        <div class="text-sm text-gray-500">Click rate</div>
+        <div class="text-2xl font-semibold">{{ tracking.click_rate }}%</div>
+    </div>
+</div>
+{% if tracking.partial %}
+<p class="text-xs text-yellow-700 mb-8">Couldn't reach Alibaba for one or more senders used in this job — these numbers may be incomplete. Reload to retry.</p>
+{% elif tracking.window_truncated %}
+<p class="text-xs text-gray-400 mb-8">This job is older than Alibaba's 15-day tracking window, so these numbers only cover its most recent 15 days.</p>
+{% endif %}
+{% elif job.sent_count %}
+<div class="bg-white border rounded-lg p-6 text-sm text-gray-500 mb-8">
+    No tracking data yet from Alibaba. This can take a little while to appear after sending, and only counts recipients whose mail client loads images (for opens) or who click a link (for clicks).
+</div>
+{% else %}
+<div class="bg-white border rounded-lg p-6 text-sm text-gray-500 mb-8">
+    Nothing sent yet.
+</div>
+{% endif %}
+
 <h2 class="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">Per-sender allocation</h2>
 {% if allocations %}
 <div class="bg-white border rounded-lg overflow-hidden mb-8">

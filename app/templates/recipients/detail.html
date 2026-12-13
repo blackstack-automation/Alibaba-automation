@@ -18,6 +18,27 @@
     <span class="text-red-700">{{ recipient_list.invalid_count }} invalid</span>
 </p>
 
+{% if job_count %}
+<div class="mb-6 border border-red-200 bg-red-50 rounded-lg px-4 py-3 flex items-center justify-between gap-4">
+    <div class="text-sm text-red-900">
+        This list can't be deleted normally — it's used by <strong>{{ job_count }}</strong> job{{ "" if job_count == 1 else "s" }},
+        which keeps their send history and quota records.
+        {% if active_job %}
+        <span class="block text-xs mt-1">Job '{{ active_job.name }}' is still '{{ active_job.status }}' — wait for it to finish, or cancel it, before this option is available.</span>
+        {% endif %}
+    </div>
+    {% if not active_job %}
+    <form method="POST" action="{{ url_for('recipients.delete_list_with_history', list_id=recipient_list.id) }}" class="shrink-0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="button" class="border border-red-300 text-red-700 text-sm rounded px-4 py-2 hover:bg-red-100"
+            onclick="return requestConfirm(this.closest('form'), &quot;Permanently delete list '{{ recipient_list.name }}' AND its {{ job_count }} job(s), including all their send history? This cannot be undone.&quot;)">
+            Delete list and job history
+        </button>
+    </form>
+    {% endif %}
+</div>
+{% endif %}
+
 <form method="GET" class="mb-4 max-w-sm">
     <input type="text" name="q" value="{{ search }}" placeholder="Search by email…" class="w-full border rounded px-3 py-2 text-sm">
 </form>
